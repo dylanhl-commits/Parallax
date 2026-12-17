@@ -12,6 +12,8 @@ A portfolio risk dashboard and a Python study of one-month downside forecasts.
 
 Download the repository, then open [Parallax-Demo.html](demo/Parallax-Demo.html) in a browser. It runs offline with a fictional £100,000 portfolio. The browser demo uses four models and 5,000 paths. The separate Python study compares eight methods.
 
+Select the eye beside **Export CSV** to hide monetary amounts on screen. Percentages stay visible.
+
 1. Start on **Forecast**. Switch from GBM to Bates and compare the lower fifth percentile with the median.
 2. Open **Allocation**, change an asset weight and check how its contribution to risk changes.
 3. Use **Stress tests** to explore a shock, then open **Method** to see the assumptions behind it.

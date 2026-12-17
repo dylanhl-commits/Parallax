@@ -1,6 +1,12 @@
 const $=id=>document.getElementById(id);
+// Hide values at render time, including copied text, chart labels and input values.
+// Storage can be unavailable on a file URL. The switch still works in memory.
+const privacyKey='parallax.demo.hideAmounts';
+let masked=false;
+try{masked=localStorage.getItem(privacyKey)==='1'}catch{}
+const veil='<span class="veil" role="img" aria-label="Amount hidden">••••••</span>';
 const num=(x,k=0)=>Math.abs(x).toLocaleString('en-GB',{maximumFractionDigits:k,minimumFractionDigits:k});
-const gbp=x=>(x<-.5?'−':'')+'£'+num(x);
+const gbp=x=>masked?veil:(x<-.5?'−':'')+'£'+num(x);
 const pct=(x,k=1)=>(x<0?'−':'')+num(x*100,k)+'%';
 const pages=['Forecast','Allocation','Stress tests','Method'];
 const titles=['Wealth forecast','Asset allocation','Portfolio shocks','Model notes'];
@@ -44,7 +50,7 @@ function plot(){
   let html='';
   for(let v=min;v<=max+1e-5;v+=step){
     const label=v>=1000000?'£'+num(v/1e6,1)+'m':'£'+num(v/1e3,step<1000||v%1000?1:0)+'k';
-    html+=`<path d="M${x0} ${Y(v)}H${x1}" stroke="#2a3645"/><text x="${x0-9}" y="${Y(v)+4}" text-anchor="end">${label}</text>`;
+    html+=`<path d="M${x0} ${Y(v)}H${x1}" stroke="#2a3645"/><text x="${x0-9}" y="${Y(v)+4}" text-anchor="end" ${masked?'class="veil" aria-hidden="true"':''}>${masked?'•••••':label}</text>`;
   }
   const ticks=n===12?3:n===36?12:n===60?12:24;
   for(let i=0;i<=n;i+=ticks){
@@ -71,7 +77,7 @@ function plot(){
   svg.onpointerleave=svg.onblur=()=>{tip.hidden=true;$('cursor').removeAttribute('d')};
   svg.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1))}};
 }
-function renderForecast(){
+function renderForecast(previous){
   $('panel').innerHTML=`<div class="kpis" id="metrics"></div><div class="split"><div>
     <div class="toolbar"><h2>Projected value</h2><div class="group" id="horizon"></div></div>
     <div class="legend"><span><i class="median"></i>Median</span><span><i style="background:#315d79"></i>Middle 50%</span><span><i style="background:#19344a"></i>Middle 90%</span><span><i class="dash"></i>Paid in</span>
@@ -80,7 +86,7 @@ function renderForecast(){
     <div class="controls"><h3>Simulation inputs</h3>
     <label class="field" style="display:block"><span class="label">MODEL</span><select id="model">${Object.keys(models).map(m=>`<option ${state.model===m?'selected':''}>${m}</option>`).join('')}</select></label>
     <p class="hint" id="desc"></p>
-    <label class="field" style="display:block"><span class="label">MONTHLY ADDITION (£)</span><input class="number" id="deposit" type="number" min="0" max="5000" step="1" value="${state.deposit}"></label>
+    <label class="field" style="display:block"><span class="label">MONTHLY ADDITION (£)</span><input class="number" id="deposit" ${masked?'disabled placeholder="••••••" title="Show amounts to edit"':`type="number" min="0" max="5000" step="1" value="${state.deposit}"`}></label>
     <div class="field"><label class="assetLabel" for="inflation">Annual inflation <output id="infl"></output></label><input id="inflation" type="range" min="0" max="8" step=".5" value="${state.inflation*100}"></div>
     <div id="summary"></div></div></div>
     <div class="secondary"><div class="toolbar"><h2>Portfolio mix</h2><button class="mini" id="edit">Edit weights →</button></div>
@@ -93,9 +99,9 @@ function renderForecast(){
   $('deposit').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
   $('paths').onchange=e=>{state.paths=e.target.checked;plotData.paths=state.paths?forecast.samples:[];plot()};
   $('edit').onclick=()=>go(1);
-  refresh();
-  function refresh(){
-    forecast=simulate(state);
+  refresh(previous);
+  function refresh(existing){
+    forecast=existing??simulate(state);
     const {end,loss,lossBase,bands,samples,sumPaid}=forecast,{sigma,mu}=measures(state.w);
     $('basis').textContent=state.inflation?'TODAY’S GBP':'NOMINAL GBP';
     $('desc').textContent=models[state.model];$('infl').textContent=pct(state.inflation);
@@ -169,26 +175,43 @@ function method(){
     <p>Python generates 120 monthly returns using three fictional common factors and independent noise. The annual covariance matrix comes from this sample. Annual arithmetic drifts are fixed assumptions. Cash has zero volatility.</p>
     ${table(['ASSET','DRIFT','VOLATILITY','CURRENT MIX'],state.w.map((w,i)=>[dotLabel(i),pct(DATA.drift[i]),pct(Math.sqrt(DATA.cov[i][i]),2),pct(w)]))}</div>
     <div class="section"><h2>How the forecast works</h2>
-    <p>Each run starts with £100,000 and uses the same random seed across 5,000 paths. The portfolio maintains constant weights. Its base variance is wᵀΣw and its drift is the weighted average of asset drifts.</p>
+    <p>Each run starts with ${gbp(DATA.capital)} and uses the same random seed across 5,000 paths. The portfolio maintains constant weights. Its base variance is wᵀΣw and its drift is the weighted average of asset drifts.</p>
     <p>GBM uses Gaussian log increments with a variance correction. Heston multiplies the base variance by a mean-reverting process with initial and long-run levels of 1, speed 4, volatility coefficient 1.6 and price correlation −0.55. Full truncation Euler uses 48 steps per year.</p>
     <p>Merton and Bates add compensated Poisson jumps averaging 0.35 per year. Log jump sizes are normal with mean −0.13 and standard deviation 0.08, both multiplied by total equity weight. Bates also uses Heston volatility.</p>
     <p>Contributions arrive at month end. Inflation discounts each balance and contribution to initial purchasing power. Loss chance counts paths below cumulative paid-in capital at the horizon. Each band summarises one month at a time. Paths can leave and re-enter it.</p></div>
     <div class="section"><h2>Interpretation</h2><p>The optimiser searches long-only portfolios for minimum base variance at each target drift. Stress tests use independent manual inputs. The numbers are fictional illustrations of model behaviour. They exclude transaction costs, tax and fees and carry no investment recommendation.</p></div>`;
   exportRows=[['asset','drift','volatility','current_weight'],...state.w.map((w,i)=>[DATA.names[i],DATA.drift[i],Math.sqrt(DATA.cov[i][i]),w])];
 }
+const views=[renderForecast,allocation,stress,method];
 function go(page){
   state.page=page;
   $('heading').textContent=titles[page];
   $('crumb').textContent='0'+(page+1)+' / '+pages[page].toUpperCase();
   $('menu').innerHTML=pages.map((p,i)=>`<button class="${page===i?'active':''}" ${page===i?'aria-current="page"':''}><span>0${i+1}</span>${p}</button>`).join('');
   [...$('menu').children].forEach((button,i)=>button.onclick=()=>go(i));
-  [renderForecast,allocation,stress,method][page]();window.scrollTo(0,0);
+  views[page]();window.scrollTo(0,0);
 }
+function privacyControls(){
+  $('privacy').setAttribute('aria-pressed',String(masked));
+  $('privacy').title=masked?'Show amounts':'Hide amounts';
+  $('capital').innerHTML=gbp(DATA.capital);
+  $('download').disabled=masked;
+  $('download').title=masked?'Show amounts to export':'Export CSV';
+}
+$('privacy').onclick=()=>{
+  masked=!masked;
+  try{localStorage.setItem(privacyKey,masked?'1':'0')}catch{}
+  privacyControls();
+  // Keep the current view, settings and paths. No new simulation on an eye click.
+  views[state.page](forecast);
+};
 $('download').onclick=()=>{
+  if(masked)return;
   const csv=exportRows.map(row=>row.join(',')).join('\r\n');
   const link=document.createElement('a'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
   link.href=url;link.download='Parallax-Demo-'+pages[state.page].replace(' ','-')+'.csv';
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 window.addEventListener('resize',plot);
+privacyControls();
 go(0);

@@ -32,7 +32,10 @@ source = build()
 assert build() == source
 assert '%%' not in source
 assert "default-src 'none'" in source
-assert not re.search(r'(?:https?:|file:|//[a-z0-9]+\.|<script[^>]*src|fetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|document\.cookie|@import)', source, re.I)
+# Permit only the eye button's single boolean preference in browser storage.
+checked = source.replace('localStorage.getItem(privacyKey)', '').replace(
+    "localStorage.setItem(privacyKey,masked?'1':'0')", '')
+assert not re.search(r'(?:https?:|file:|//[a-z0-9]+\.|<script[^>]*src|fetch\(|XMLHttpRequest|WebSocket|localStorage|sessionStorage|document\.cookie|@import)', checked, re.I)
 assert not re.search(r'[\w.-]+@[\w.-]+\.\w+|/(?:home|workspace|users)/', source, re.I)
 print('PASS Python data, covariance, 64 optimisations, offline build and reproducibility', flush=True)
 script = source.split('<script>')[1].split('</script>')[0]

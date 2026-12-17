@@ -1,7 +1,15 @@
 <!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;"><title>Parallax — Quantitative Portfolio Analytics &amp; Risk Modelling | Demonstration</title><style>%%STYLE%%</style></head>
 <body>
-<header><div class="brand"><svg viewBox="0 0 34 32" aria-hidden="true"><path fill="currentColor" d="M1 28 11 5h6L7 28zm10 0L21 5h6L17 28zm10 0 6-14h6l-6 14z"/></svg>PARALLAX</div><div class="hed"><span class="status">SYNTHETIC DATA</span><span class="stamp">GBP &nbsp; / &nbsp; OFFLINE</span></div><button id="download" class="export">Export CSV <span>↓</span></button></header>
-<div class="frame"><aside><div class="sideTag">WORKSPACE</div><nav id="menu" aria-label="Workspace"></nav><div class="asideEnd">DEMONSTRATION<br><b>Fictional portfolio</b></div></aside><main><div class="title"><div><div class="micro" id="crumb"></div><h1 id="heading"></h1></div><div class="ref">BASE CAPITAL <strong>£100,000</strong></div></div><div id="panel"></div><footer>DEMONSTRATION &nbsp; / &nbsp; All markets, holdings and observations are fictional. Scenarios exclude fees and tax.</footer></main></div>
+<header><div class="brand"><svg viewBox="0 0 34 32" aria-hidden="true"><path fill="currentColor" d="M1 28 11 5h6L7 28zm10 0L21 5h6L17 28zm10 0 6-14h6l-6 14z"/></svg>PARALLAX</div><div class="hed"><span class="status">SYNTHETIC<span> DATA</span></span><span class="stamp">GBP &nbsp; / &nbsp; OFFLINE</span></div>
+<div class="actions">
+  <button id="privacy" type="button" aria-label="Hide amounts" aria-pressed="false" title="Hide amounts">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+      <path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.25"/><path class="slash" d="M3 3L21 21"/>
+    </svg>
+  </button>
+  <button id="download" class="export">Export CSV <span>↓</span></button>
+</div></header>
+<div class="frame"><aside><div class="sideTag">WORKSPACE</div><nav id="menu" aria-label="Workspace"></nav><div class="asideEnd">DEMONSTRATION<br><b>Fictional portfolio</b></div></aside><main><div class="title"><div><div class="micro" id="crumb"></div><h1 id="heading"></h1></div><div class="ref">BASE CAPITAL <strong id="capital"></strong></div></div><div id="panel"></div><footer>DEMONSTRATION &nbsp; / &nbsp; All markets, holdings and observations are fictional. Scenarios exclude fees and tax.</footer></main></div>
 <script>const DATA=%%INPUTS%%;
 %%ENGINE%%
 %%UI%%

@@ -10,7 +10,15 @@ header{height:71px;border-bottom:1px solid var(--line);padding:0 3vw;gap:3vw;bac
 button,select,input{font:inherit;color:inherit;background:none;border:1px solid #3a495a;border-radius:0;padding:8px 13px;cursor:pointer}
 button:hover,select:hover{background:#1b2936;border-color:var(--muted)}
 button:focus-visible,input:focus-visible,select:focus-visible,svg:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
-.export{margin-left:auto;font-size:13px}.export span{margin-left:10px}
+.actions{display:flex;gap:8px;margin-left:auto}
+.export{font-size:13px;white-space:nowrap}.export span{margin-left:10px}
+.export:disabled{background:none;border-color:var(--line);color:var(--muted);cursor:default}.export:disabled span{color:inherit}
+#privacy{width:42px;min-height:42px;padding:8px;display:grid;place-items:center}
+#privacy svg{width:22px}
+#privacy[aria-pressed=false] .slash{display:none}
+#privacy[aria-pressed=true]{color:var(--gold);border-color:var(--gold);background:#211f1d}
+.veil,#deposit:disabled::placeholder{filter:blur(2px);letter-spacing:.06em;user-select:none}
+#deposit:disabled{cursor:default}
 .frame{display:grid;grid-template-columns:204px minmax(0,1fr);max-width:1790px;margin:0 auto}
 aside{display:flex;flex-direction:column;border-right:1px solid var(--line);padding-top:40px;min-height:calc(100vh - 71px)}
 .sideTag,.asideEnd{padding:0 0 20px 28px}.asideEnd{margin-top:auto;padding-bottom:38px}.asideEnd b{font:14px/2 sans-serif;color:var(--ink)}
@@ -85,4 +93,4 @@ main{padding:22px 4vw}.ref{font-size:9px}.ref strong{font-size:14px}
 .exposure{grid-template-columns:1fr;gap:10px}.toolbar{margin-bottom:9px}
 h2{font-size:18px}.title{gap:5px}h1{font-size:26px}.micro{font-size:10px}.number,select{font-size:16px}
 }
-@media(max-width:365px){header{gap:7px}.brand{font-size:14px;letter-spacing:1px}.brand svg{width:21px}.status:before{display:none}.export{padding:6px 5px;white-space:nowrap}}
+@media(max-width:400px){header{gap:7px}.brand{font-size:14px;letter-spacing:1px}.brand svg{width:21px}.status:before,.status span{display:none}.export{padding:6px 5px}.actions{gap:5px}}

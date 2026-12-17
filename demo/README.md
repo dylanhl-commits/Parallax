@@ -1,6 +1,8 @@
 # Parallax — Quantitative Portfolio Analytics & Risk Modelling
 
-Open **Parallax-Demo.html** locally in a modern browser. This demonstration contains the interface, generated data and simulation engine. That file alone is enough to share. It uses a fictional £100,000 starting value and six generic asset classes. It makes no network requests and keeps changes in memory until you reload the page.
+Open **Parallax-Demo.html** locally in a modern browser. This demonstration contains the interface, generated data and simulation engine. That file alone is enough to share. It uses a fictional £100,000 starting value and six generic asset classes. It makes no network requests. Reloading resets the simulation inputs.
+
+Select the **eye** next to **Export CSV** to hide amounts across all four tabs. The display replaces sterling values with blurred dots, including chart scales and tooltips. Percentages and chart shapes stay visible. Select the eye again to reveal amounts, edit the monthly addition or export a CSV. When browser storage is available, Parallax remembers only the on/off setting. The switch is a screen privacy aid. The underlying fictional data remains in the HTML file.
 
 ## Try it in a minute
 
@@ -22,7 +24,7 @@ python test.py
 - `build.py` uses three common Gaussian factors plus residual noise to generate 120 monthly observations. It estimates annual covariance, then enumerates active sets to minimise variance at 64 drift targets under long-only and full-investment constraints.
 - `engine.js` implements the seeded monthly forecast with four substeps per month, historical-style replay of the synthetic data, variance contributions and instantaneous stress arithmetic.
 - `layout.html`, `design.css` and `ui.js` provide the layout, controls, charts and CSV export.
-- `test.py` and `test.js` check numerical invariants, reproducibility and simulated interactions using a lightweight DOM stub. The suite checks generated content for external-resource references and common identifiers. It does not check browser rendering.
+- `test.py` and `test.js` check numerical invariants, reproducibility and simulated interactions using a lightweight DOM stub. The suite checks all four views in privacy mode, the CSV guard, the stored preference, external resources and common identifiers. It does not check browser rendering.
 
 ## Model boundaries
 
