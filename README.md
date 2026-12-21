@@ -58,7 +58,8 @@ The comparison script uses derived scores. This repository contains no raw index
 
 ## Optional market updates
 
-Run `python3 voice/serve.py --markets-only --open --port 0` and select
+On macOS, open **Start Parallax Markets.command**. On any platform you can
+run `python3 voice/serve.py --markets-only --open --port 0`. Select
 **Start market updates**. No OpenAI key is needed. The dashboard checks
 five public fund proxies and GBP/USD about every five minutes while visible.
 The fictional starting amount updates across the dashboard. Quotes can be
