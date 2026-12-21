@@ -1,14 +1,24 @@
-"""Optional single-user loopback voice launcher. No dependencies or stored credentials."""
+"""Optional local Parallax assistant. No credentials or conversations on disk."""
 import argparse
+import getpass
 import hmac
 import json
+import math
 import os
 from pathlib import Path
+import re
 import secrets
+import sys
+import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
-from urllib.error import HTTPError, URLError
+import webbrowser
+from http.client import HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+import assist
+from translation import exchange_translation, LANGUAGES
 
 HERE = Path(__file__).resolve().parent
 MODEL = "gpt-realtime-2.1"
@@ -33,7 +43,7 @@ def exchange(offer, key, safety_id):
     }).encode()
     body = b"".join(
         f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'.encode()
-        + value + b"\r\n" for name, value in (( "sdp", offer), ("session", session))
+        + value + b"\r\n" for name, value in (("sdp", offer), ("session", session))
     ) + f"--{boundary}--\r\n".encode()
     req = Request(API, data=body, headers={
         "Authorization": "Bearer " + key, "OpenAI-Safety-Identifier": safety_id,
@@ -44,25 +54,72 @@ def exchange(offer, key, safety_id):
             raise ValueError("Invalid answer")
         return answer
 
-def render(source, token):
-    # Only the served copy gains same-origin signalling. The offline build remains untouched.
+
+def render(source, token, configured=False):
+    # Add the client only in memory. The standalone dashboard keeps its offline policy.
     source = source.replace("img-src data:;", "img-src data:; connect-src 'self'; media-src blob:;", 1)
-    scripts = "\n".join((HERE / name).read_text(encoding="utf-8") for name in ("adapter.js", "client.js"))
-    if "</script" in scripts.lower():
-        raise ValueError("Unexpected script terminator")
-    insert = '<script>window.parallaxVoiceToken=' + json.dumps(token) + ';\n' + scripts + '</script>'
-    if source.count("</body>") != 1:
+    script = "\n".join((HERE / name).read_text(encoding="utf-8")
+                       for name in ("adapter.js", "translation.js", "panel.js", "client.js"))
+    css = (HERE / "panel.css").read_text(encoding="utf-8")
+    if "</script" in (script + css).lower() or source.count("</body>") != 1:
         raise ValueError("Unexpected dashboard markup")
+    settings = {"configured": configured, "css": css, "extensions": list(assist.AUDIO_TYPES),
+                "maxAudio": assist.MAX_AUDIO, "maxQuestion": assist.MAX_QUESTION,
+                "maxPrompt": assist.MAX_PROMPT}
+    insert = ('<script>window.parallaxVoiceToken=' + json.dumps(token) +
+              ';\n(() => {\nconst options=' + json.dumps(settings) + ';\n' + script + '\n})();</script>')
     return source.replace("</body>", insert + "</body>").encode()
 
-def make_server(port, html, key, exchange_fn=exchange):
+
+# No arbitrary objects, portfolio records, labels or free-form strings in attachments.
+RATIOS = {"annualVolatility", "annualDrift", "equityWeight", "bondWeight",
+          "equityAnnualVolatility", "portfolioAnnualVolatility", "p05Ratio",
+          "medianRatio", "p95Ratio", "lossProbability", "expectedShortfallRatio"}
+MODELS = ("GBM", "Heston", "Merton", "Bates", "GARCH", "EGARCH")
+
+
+def check_metrics(data):
+    if data is None:
+        return
+    if not isinstance(data, dict) or data.get("source") not in ("synthetic", "snapshot"):
+        raise ValueError
+    for name, value in data.items():
+        if name == "source":
+            continue
+        if name == "model" and value in MODELS:
+            continue
+        if name == "asOf" and isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            continue
+        if name == "years" and type(value) is int and value in (1, 3, 5, 10):
+            continue
+        if name == "paths" and type(value) is int and 0 < value <= 1_000_000:
+            continue
+        if name in RATIOS and type(value) in (int, float) and -100 < value < 100 and math.isfinite(value):
+            continue
+        raise ValueError
+
+
+def payload(body, fields):
+    data = json.loads(body)
+    if not isinstance(data, dict) or set(data) != set(fields):
+        raise ValueError
+    return data
+
+
+def make_server(port, html, key, exchange_fn=exchange, *, markets=None):
     token = secrets.token_urlsafe(32)
     safety = secrets.token_hex(32)
-    page = render(html, token)
-    next_session = 0.0
+    page = render(html, token, bool(key))
+    prefix = "/" + secrets.token_hex(16) + "/" if markets else "/"
+    # Bound expensive in-flight work even when two tabs share this server.
+    slots = threading.BoundedSemaphore(2)
+    cooldown = {}
+    guard = threading.Lock()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
+
         def reply(self, code, body, content_type="text/plain; charset=utf-8"):
             self.send_response(code)
             self.send_header("Content-Type", content_type)
@@ -72,66 +129,138 @@ def make_server(port, html, key, exchange_fn=exchange):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Permissions-Policy", "microphone=(self), camera=()")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                             "connect-src 'self'; img-src data: blob:; media-src blob:; base-uri 'none'; "
+                             "frame-ancestors 'none'; form-action 'none'")
             self.end_headers()
-            self.wfile.write(body)
-        def valid_host(self):
-            return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def valid_origin(self, post=False):
+            host = f"127.0.0.1:{self.server.server_port}"
+            origin = self.headers.get_all("Origin", [])
+            return (self.headers.get_all("Host") == [host]
+                    and (origin == ["http://" + host] or (not post and not origin))
+                    and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin"))
+
         def do_GET(self):
-            if not self.valid_host():
+            if not self.valid_origin():
                 return self.reply(403, b"Loopback only")
-            if self.path == "/":
+            if self.path == prefix:
                 return self.reply(200, page, "text/html; charset=utf-8")
-            return self.reply(404, b"Not found")
+            if markets and self.path == prefix + "api/quotes":
+                scopes = self.headers.get_all("X-Parallax", [])
+                if len(scopes) != 1 or scopes[0] not in markets:
+                    return self.reply(403, b"Invalid quote scope")
+                data = markets[scopes[0]].get()
+                return self.reply(200, json.dumps(data, allow_nan=False).encode(), "application/json")
+            self.reply(404, b"Not found")
+
         def do_POST(self):
-            nonlocal next_session
-            origin = f"http://127.0.0.1:{self.server.server_port}"
-            if not self.valid_host() or self.headers.get("Origin") != origin or not hmac.compare_digest(
-                self.headers.get("X-Parallax-Voice", ""), token):
+            supplied = self.headers.get_all("X-Parallax-Voice", [])
+            if (not self.valid_origin(post=True) or len(supplied) != 1 or
+                    not hmac.compare_digest(supplied[0].encode(), token.encode())):
                 return self.reply(403, b"Forbidden")
-            if self.path != "/voice/session":
+            route, _, query = self.path.partition("?")
+            live = route in ("/voice/session", "/voice/translate")
+            if route == "/voice/translate":
+                if not query.startswith("language=") or query[9:] not in LANGUAGES:
+                    return self.reply(400, b"Unsupported language")
+            elif query or route not in ("/voice/session", "/ai/analyse", "/ai/transcribe", "/ai/illustrate"):
                 return self.reply(404, b"Not found")
-            if self.headers.get_content_type() != "application/sdp":
-                return self.reply(415, b"Expected SDP")
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = 0
-            if not 0 < length <= MAX_BODY:
-                return self.reply(413, b"Invalid offer size")
-            self.connection.settimeout(10)
-            offer = self.rfile.read(length)
-            if not offer.startswith(b"v=0") or len(offer) != length:
-                return self.reply(400, b"Invalid SDP")
+            audio = route == "/ai/transcribe"
+            kind = "application/sdp" if live else "application/octet-stream" if audio else "application/json"
+            if self.headers.get_content_type() != kind or "Transfer-Encoding" in self.headers:
+                return self.reply(415, b"Unexpected content type")
+            limit = MAX_BODY if live else assist.MAX_AUDIO if audio else 160_000
+            lengths = self.headers.get_all("Content-Length", [])
+            if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,9}", lengths[0]) or not 0 < int(lengths[0]) <= limit:
+                return self.reply(413, b"Check the recording or request size")
             if not key:
-                return self.reply(503, b"Set OPENAI_API_KEY in the launcher environment")
-            if time.monotonic() < next_session:
-                return self.reply(429, b"Wait ten seconds between connection attempts")
-            next_session = time.monotonic() + 10
+                return self.reply(503, b"Restart with --ask-key to enable OpenAI requests.")
+            if not slots.acquire(blocking=False):
+                return self.reply(429, b"Two requests are running. Wait for one to finish.")
             try:
-                answer = exchange_fn(offer, key, safety)
-            except HTTPError as e:
-                return self.reply(502, f"OpenAI rejected session (HTTP {e.code})".encode())
-            except (URLError, OSError, ValueError):
-                return self.reply(502, b"Unable to establish OpenAI session")
-            self.reply(200, answer, "application/sdp")
-    return HTTPServer(("127.0.0.1", port), Handler)
+                self.connection.settimeout(15)
+                body = self.rfile.read(int(lengths[0]))
+                if len(body) != int(lengths[0]) or (live and not body.startswith(b"v=0")):
+                    raise ValueError
+                if live:
+                    with guard:
+                        if time.monotonic() < cooldown.get(route, 0):
+                            return self.reply(429, b"Wait ten seconds before reconnecting.")
+                        cooldown[route] = time.monotonic() + 10
+                    if route == "/voice/session":
+                        answer = exchange_fn(body, key, safety)
+                    else:
+                        answer = exchange_translation(body, key, safety, query[9:])
+                    return self.reply(200, answer, "application/sdp")
+                if audio:
+                    extension = self.headers.get("X-Audio-Format", "")
+                    result = assist.transcribe(body, extension, key)
+                elif route == "/ai/analyse":
+                    data = payload(body, ("question", "context"))
+                    check_metrics(data["context"])
+                    result = assist.analyse(data["question"], data["context"], key)
+                else:
+                    result = assist.illustrate(payload(body, ("prompt",))["prompt"], key)
+                self.reply(200, json.dumps(result, allow_nan=False).encode(), "application/json")
+            except HTTPError as error:
+                error.close()
+                messages = {401: b"Check the project key and restart Parallax.",
+                            403: b"Check the project's model permissions.",
+                            429: b"Check API credits and rate limits, then try again."}
+                self.reply(502, messages.get(error.code, f"OpenAI rejected the request (HTTP {error.code}).".encode()))
+            except (ValueError, RecursionError):
+                self.reply(400, b"Check the submitted data and try again.")
+            except (OSError, HTTPException, RuntimeError):
+                self.reply(502, b"No usable OpenAI result. Check your connection and API access.")
+            finally:
+                slots.release()
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.dashboard_url = f"http://127.0.0.1:{server.server_port}{prefix}"
+    return server
+
+
+def dashboard():
+    return (HERE.parent / "demo/Parallax-Demo.html").read_text(encoding="utf-8"), None
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=8765, help="Use 0 for an available port")
+    parser.add_argument("--ask-key", action="store_true", help="Prompt securely if no key is configured")
+    parser.add_argument("--open", action="store_true", help="Open the dashboard in your default browser")
     args = parser.parse_args()
-    root = HERE.parent
-    dashboard = root / "demo/Parallax-Demo.html"
-    if not dashboard.is_file():
-        dashboard = root / "Parallax.html"
-    server = make_server(args.port, dashboard.read_text(encoding="utf-8"), os.getenv("OPENAI_API_KEY", ""))
-    print(f"Open http://127.0.0.1:{server.server_port}/ — Ctrl-C to stop. Voice is opt-in.")
+    if not 0 <= args.port <= 65535:
+        parser.error("Invalid port")
+    key = os.environ.pop("OPENAI_API_KEY", "").strip()
+    if args.ask_key and not key:
+        if not sys.stdin.isatty():
+            parser.error("Use a terminal for the hidden key prompt or omit --ask-key.")
+        key = getpass.getpass("OpenAI API key (press Enter for local preview): ").strip()
+    if key and (not key.isascii() or not key.isprintable() or " " in key):
+        parser.error("Invalid key format")
     try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+        html, markets = dashboard()
+        server = make_server(args.port, html, key, markets=markets)
+    except OSError:
+        parser.error("Check your dashboard files and try --port 0 for a free port.")
+    print("Open", server.dashboard_url, flush=True)
+    print("OpenAI tools available on demand." if key else "Local preview only. No API key entered.")
+    print("Press Ctrl-C to stop.")
+    with server:
+        if args.open:
+            threading.Timer(0.2, webbrowser.open, args=(server.dashboard_url,)).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
 
 if __name__ == "__main__":
     main()

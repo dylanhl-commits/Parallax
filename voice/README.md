@@ -1,87 +1,99 @@
-# Optional Parallax voice assistant
+# Optional Parallax assistant
 
-The standalone dashboard remains entirely offline and unchanged. This optional
-launcher serves a copy in memory with a **Voice assistant** panel, using OpenAI's
-Realtime API (`gpt-realtime-2.1`, WebRTC, speech-to-speech and function calling).
-It does not require Node.js or Python packages to run (Python 3.10+). The API
-requires a funded OpenAI API project with access to the model, and is billed
-separately from ChatGPT.
+The original dashboard still works offline. This launcher runs a local copy
+with an Assistant button. A blank key enables a local risk and forecast
+preview. No model request runs when you open the dashboard.
 
-## Start on macOS/Linux
+## Start
 
-From the repository root, in a terminal:
+Use Python 3.10 or newer and a modern browser. No Python packages are needed
+for the launcher. On macOS, double-click **Start Parallax AI.command** in the
+repository folder. Alternatively run the following command from the repository
+root in Terminal.
 
 ```sh
-read -rs "OPENAI_API_KEY?OpenAI API key: " # zsh (default macOS shell)
-echo
-export OPENAI_API_KEY
-python3 voice/serve.py
+python3 voice/serve.py --ask-key --open --port 0
 ```
 
-For Bash use `read -rsp "OpenAI API key: " OPENAI_API_KEY; echo; export OPENAI_API_KEY`.
-On Windows PowerShell, set the environment variable securely using
-`$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "OpenAI API key" -AsSecureString)).Password`
-then `python voice/serve.py`. Do not put credentials into files, source, URLs or
-GitHub. Create a project key at <https://platform.openai.com/api-keys>.
+On Windows use `python` instead of `python3`. Press Enter at the hidden
+prompt for local preview or enter an [OpenAI project key](https://platform.openai.com/api-keys)
+for online actions. A previously exported `OPENAI_API_KEY` takes precedence.
+To use preview with an exported key, unset it first. The script prints the
+local address and opens your browser. Use Ctrl-C in Terminal to stop it.
+The original `python3 voice/serve.py` command still works with an environment
+key, port 8765 and manual browser opening.
 
-Open <http://127.0.0.1:8765/> (not the ordinary HTML file), open Voice assistant,
-read and tick the consent checkbox, then select **Connect microphone**. Grant
-microphone permission. The key stays in the loopback launcher; the browser sends
-an SDP offer and receives the WebRTC answer, not the API key. Use headphones for
-best results. Disconnect to stop streaming; close the terminal with Ctrl-C.
-Unset the environment variable when finished (`unset OPENAI_API_KEY` in zsh/Bash,
-`Remove-Item Env:OPENAI_API_KEY` in PowerShell). Use `--port 8766` if needed.
+One project key can serve all five tools if the project has access and
+available API credits. Check [billing](https://platform.openai.com/settings/organization/billing/overview)
+and [model access](https://platform.openai.com/settings/organization/limits).
+The panel only checks whether a key was supplied. It cannot verify a credit
+balance. Never share your key or paste it into a prompt or source file.
 
-## Example prompts
+## Use the tools
 
-- "Open Allocation."
-- "What is the base annualised volatility?"
-- "Run the current forecast and explain the lower tail."
-- "What happens under the Downturn stress scenario?"
+- **Analyse** previews portfolio risk or the current forecast locally. Refresh
+  after changing dashboard inputs. Sending a question to GPT-6.3 Astra includes
+  only your text unless you tick the box to include the displayed figures.
+  Ratios use decimal fractions internally. Each request is independent. Astra
+  has no web search or live price feed in this implementation.
+- **Voice** uses GPT-Realtime-2.1. Agree to share audio and read-only tool
+  results, then connect the microphone. Ask “Open Forecast” or “Explain the
+  chance of loss using my current assumptions”. Controls support mute,
+  disconnect and local transcript clearing. Change financial inputs manually.
+- **Transcribe** sends one selected recording (up to 25 MB) to GPT-Transcribe.
+  Use only recordings you have permission to share. The app replaces the
+  filename before upload. Review in Analyse copies text into the editor without
+  sending it. Review any truncation before your next request.
+- **Translate** uses GPT-Realtime-Translate for live microphone interpretation.
+  Choose English, French, German, Spanish, Italian, Portuguese or Japanese as
+  the output language. Use headphones. Closing the panel or switching tools
+  stops either microphone mode. Muting can still incur usage.
+- **Image** sends only your brief to GPT-Image-2.6 Sunburst. Download the
+  result as a PNG. Use generated artwork for illustration. Use the dashboard's
+  own numerical charts for quantitative reporting.
 
-The demo's 5,000-path simulation, allocation and stress functions run locally.
-Only selected synthetic analytics are returned to the model. The assistant does
-not apply portfolio changes, alter assumptions, execute trades, export records
-or run arbitrary commands. Change inputs yourself before requesting calculations.
+The public demo uses fictional inputs. Voice uses the existing four models,
+5,000 paths and preset stress scenarios. No personal accounts are connected.
 
-## Privacy and costs
+## Data and usage
 
-Voice is off until opted in and can be muted or disconnected. The input audio,
-conversation and selected tool outputs are sent to OpenAI while connected.
-Transcripts remain in page memory only, can be cleared, and are not written to
-disk. Privacy-button changes disconnect and clear the displayed transcript;
-masked portfolios deny analytical tool calls. Clearing the local display does
-not delete remotely processed conversation data. No promises about provider
-retention are made. See <https://platform.openai.com/docs/guides/your-data>.
+Everything you type, upload or speak into an enabled online tool can reach
+OpenAI. Avoid sensitive material in prompts, recordings and spoken requests.
+The launcher does not save keys, transcripts, recordings or responses to disk.
+Changing dashboard privacy clears the assistant and stops microphone sessions.
+While figures are hidden, portfolio calculations cannot be attached or read by
+the assistant. Clear session removes local results, stops live audio and
+discards pending responses. It cannot retract data already sent or cancel
+charges already incurred. Usage totals remain until reload.
 
-Usage tracks response token counts and estimated USD at the December 2026 rates:
-$4/$24 per million text input/output and $32/$64 per million audio input/output;
-cached text/audio input $0.40 per million if detail is available. Transcription,
-other billing adjustments and incomplete/cancelled responses may differ; check
-the actual API usage dashboard. The 10-minute client timer and tool-call limit
-are convenience controls, **not a hard billing cap**. Set an API project budget
-and monitor usage.
+The footer shows approximate costs in USD from reported tokens or duration,
+with translation measured when a session ends. Input transcription for voice,
+caching, failed or interrupted work and project pricing can change charges.
+No estimate is a billing cap. Check [actual usage](https://platform.openai.com/usage)
+and [current prices](https://developers.openai.com/api/docs/pricing).
+Both microphone modes have a ten-minute client timer. Voice also stops after
+20 tool rounds. Voice input captions still use the legacy WebRTC transcription
+option. Recheck its compatibility before the [February 2027 retirement](https://developers.openai.com/api/docs/deprecations).
 
-The localhost service checks Host, Origin, a random per-process request token,
-content type and length; it serves only the dashboard and signalling endpoint.
-It is deliberately not a hosted or multi-user application. Do not bind it to
-the internet, publish it with credentials, or use it as a shared proxy.
+Run this on a trusted, single-user machine only. The launcher binds to
+127.0.0.1, checks Host and Origin, requires a per-launch request token and
+accepts a fixed set of endpoints. The project key stays in Python. Do not
+publish this server, tunnel it or forward its port. See [OpenAI data controls](https://platform.openai.com/docs/guides/your-data).
 
 ## Tests
 
-From the repository root:
+From the repository root, run these commands with Python and Node.js 24.
 
 ```sh
-python demo/test.py
 cd voice
-python -m unittest -v
+python3 -m unittest -v
 node test_client.mjs
+node test_panel.mjs
+node test_translation.mjs
 ```
 
-Tests use a mocked API exchange and actual dashboard modelling JavaScript.
-A real microphone/API session needs your own funded key, browser and network.
-The existing offline build is not modified.
-
-Official references: <https://developers.openai.com/api/docs/guides/realtime-webrtc>,
-<https://developers.openai.com/api/docs/guides/realtime-conversations>,
-<https://developers.openai.com/api/docs/models/gpt-realtime-2.1>.
+The tests use simulated API responses, microphone events and browser elements.
+For a live check, start in preview mode and inspect the risk and forecast
+figures. Then restart with a working project key. Try a short question without
+attaching figures, a voice navigation request and a microphone disconnect.
+Confirm each paid model separately in your project's usage dashboard.

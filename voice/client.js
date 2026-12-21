@@ -26,10 +26,10 @@
   // Expose only pure test hooks in Node's isolated VM, never in a normal browser.
   if(typeof document==='undefined'){globalThis.voiceTest={validated,cost};return}
   const el=(tag,label)=>{const n=document.createElement(tag);if(label)n.textContent=label;return n};
-  const panel=el('section');panel.setAttribute('aria-label','Parallax voice assistant');
-  panel.style.cssText='position:fixed;right:14px;bottom:14px;width:min(350px,calc(100vw - 28px));z-index:10000;background:#101924;color:#e6edf4;border:1px solid #405266;border-radius:12px;padding:12px;box-shadow:0 5px 24px #0009;font:14px system-ui';
-  const open=el('button','🎙 Voice assistant');open.type='button';panel.append(open);
-  const content=el('div');content.hidden=true;open.setAttribute('aria-expanded','false');
+  const {voice:content,track}=createPanel(adapter,options,{
+    stop:()=>{if(active)disconnect()},
+    clear:()=>{consent.checked=false;disconnect();transcript.replaceChildren()}
+  });
   const status=el('p','Disconnected');status.setAttribute('role','status');
   const disclaimer=el('p',adapter.isPrivate?
     'Audio and selected aggregate portfolio ratios will be sent to OpenAI. No account records or balances are sent by tools. API charges apply.':
@@ -43,11 +43,17 @@
   const transcript=el('div');transcript.setAttribute('role','log');transcript.setAttribute('aria-label','Session transcript');
   transcript.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
   const audio=el('audio');audio.autoplay=true;audio.playsInline=true;
-  content.append(disclaimer,label,status,controls,usage,transcript,audio);panel.append(content);document.body.append(panel);
+  const replayAudio=el('button','Play assistant audio');
+  replayAudio.hidden=true;
+  replayAudio.onclick=()=>audio.play().then(()=>{replayAudio.hidden=true}).catch(()=>{status.textContent='Allow audio playback in your browser.'});
+  start.className='primary';controls.className='controls';transcript.className='transcript';
+  status.className='status';usage.className=disclaimer.className='muted';
+  consent.disabled=!options.configured;
+  content.append(disclaimer,label,controls,status,replayAudio,usage,transcript,audio);
   let active=null, totalInput=0,totalOutput=0,estimated=0,unknown=false;
-  function updateConsent(){start.disabled=!!active||!consent.checked}
+  function updateConsent(){start.disabled=!options.configured||!!active||!consent.checked;mute.hidden=!active?.ready;stop.hidden=!active}
   consent.onchange=()=>{if(!consent.checked && active)disconnect('Consent withdrawn');updateConsent()};
-  open.onclick=()=>{content.hidden=!content.hidden;open.setAttribute('aria-expanded',String(!content.hidden))};
+
   clear.onclick=()=>transcript.replaceChildren();
   function append(role,value){
     if(typeof value!=='string'||!value)return;
@@ -58,7 +64,7 @@
   function disconnect(msg='Disconnected'){
     const s=active;active=null;
     if(s){clearTimeout(s.timer);s.abort.abort();s.stream?.getTracks().forEach(t=>t.stop());s.dc?.close();s.pc?.close()}
-    audio.srcObject=null;mute.disabled=stop.disabled=true;mute.textContent='Mute';
+    audio.srcObject=null;replayAudio.hidden=true;mute.disabled=stop.disabled=true;mute.textContent='Mute';
     status.textContent=msg;updateConsent();
   }
   function send(s,event){if(s===active&&s.dc?.readyState==='open')s.dc.send(JSON.stringify(event))}
@@ -67,7 +73,10 @@
     if(e.type==='session.created'){
       send(s,{type:'session.update',session:{type:'realtime',tools:adapter.definitions,tool_choice:'auto'}});
     }else if(e.type==='session.updated'){
-      s.ready=true;status.textContent='Connected — listening';
+      if(s.ready)return;
+      s.ready=true;clearTimeout(s.timer);
+      s.timer=setTimeout(()=>{if(active===s)disconnect('10-minute session limit reached')},600000);
+      updateConsent();status.textContent='Connected — listening';
       s.stream.getAudioTracks().forEach(t=>t.enabled=true);mute.disabled=false;
     }else if(e.type==='conversation.item.input_audio_transcription.completed'){
       append('You',e.transcript);
@@ -80,13 +89,17 @@
       const u=r.usage;
       if(u){
         totalInput+=u.input_tokens||0;totalOutput+=u.output_tokens||0;
-        const value=cost(u);if(value===null)unknown=true;else estimated+=value;
+        const value=cost(u);
+        track('Realtime',value,(u.input_tokens||0)+' in / '+(u.output_tokens||0)+' out');
+        if(value===null)unknown=true;else estimated+=value;
         usage.textContent=totalInput+' input / '+totalOutput+' output tokens · '+(unknown?'partial ':'')+'$'+estimated.toFixed(4)+' estimated (excludes transcription)';
       }
       const calls=(r.output||[]).filter(item=>item.type==='function_call'&&item.status==='completed'&&typeof item.call_id==='string'&&!s.calls.has(item.call_id));
-      if(r.status!=='completed'||!calls.length)return;
-      if(s.toolTurns++>=20){disconnect('Tool-call limit reached');return}
-      for(const call of calls.slice(0,10)){
+      if(r.status==='failed'){disconnect('Voice response failed. Check API access and credits.');return}
+      if(!s.ready||r.status!=='completed'||!calls.length)return;
+      if(calls.length>10||s.toolTurns++>=20){disconnect('Tool-call limit reached');return}
+      for(const call of calls){
+        if(s.calls.has(call.call_id))continue;
         s.calls.add(call.call_id);
         let result;
         try{result=validated(call.name,call.arguments)}catch{result={error:'Tool unavailable: invalid arguments, privacy enabled, or calculation failed.'}}
@@ -98,24 +111,32 @@
     }
   }
   async function connect(){
-    if(active||!consent.checked)return;
+    if(active||!consent.checked||!options.configured)return;
     if(!navigator.mediaDevices?.getUserMedia||typeof RTCPeerConnection==='undefined'){
       status.textContent='Use a browser supporting WebRTC and microphone access on localhost.';return
     }
     const s={abort:new AbortController(),responses:new Set(),calls:new Set(),toolTurns:0};
     active=s;updateConsent();stop.disabled=false;status.textContent='Requesting microphone…';
-    s.timer=setTimeout(()=>{if(active===s)disconnect('10-minute session limit reached')},600000);
+    s.timer=setTimeout(()=>{if(active===s)disconnect('Connection timed out.')},60000);
     try{
       s.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
       if(active!==s){s.stream.getTracks().forEach(t=>t.stop());return}
-      s.stream.getAudioTracks().forEach(t=>t.enabled=false);
-      s.pc=new RTCPeerConnection();s.pc.ontrack=e=>{if(active===s)audio.srcObject=e.streams[0]};
+      s.stream.getAudioTracks().forEach(t=>{
+        t.enabled=false;
+        t.onended=()=>{if(active===s)disconnect('Microphone disconnected.')};
+      });
+      s.pc=new RTCPeerConnection();s.pc.ontrack=e=>{
+        if(active!==s)return;
+        audio.srcObject=e.streams[0]||new MediaStream([e.track]);
+        audio.play().catch(()=>{if(active===s)replayAudio.hidden=false});
+      };
       s.pc.onconnectionstatechange=()=>{if(active===s&&['failed','closed','disconnected'].includes(s.pc.connectionState))disconnect('Connection lost')};
       s.stream.getAudioTracks().forEach(t=>s.pc.addTrack(t,s.stream));
       s.dc=s.pc.createDataChannel('oai-events');
-      s.dc.onmessage=e=>{try{onEvent(s,JSON.parse(e.data))}catch{disconnect('Invalid realtime event')}};
-      s.dc.onclose=()=>{if(active===s)disconnect('Connection closed')};
+      s.dc.onmessage=e=>{if(active!==s)return;try{onEvent(s,JSON.parse(e.data))}catch{disconnect('Invalid realtime event')}};
+      s.dc.onclose=s.dc.onerror=()=>{if(active===s)disconnect('Connection closed')};
       await s.pc.setLocalDescription(await s.pc.createOffer());
+      if(active!==s)return;
       status.textContent='Connecting to OpenAI…';
       const reply=await fetch('/voice/session',{method:'POST',headers:{'Content-Type':'application/sdp','X-Parallax-Voice':window.parallaxVoiceToken},
         body:s.pc.localDescription.sdp,signal:s.abort.signal});
@@ -127,6 +148,5 @@
   start.onclick=connect;stop.onclick=()=>disconnect();
   mute.onclick=()=>{if(!active?.ready)return;const tracks=active.stream.getAudioTracks(),enable=!tracks[0].enabled;
     tracks.forEach(t=>t.enabled=enable);mute.textContent=enable?'Mute':'Unmute';status.textContent=enable?'Connected — listening':'Microphone muted'};
-  document.getElementById('privacy')?.addEventListener('click',()=>{if(active)disconnect('Privacy preference changed');transcript.replaceChildren()});
-  window.addEventListener('pagehide',()=>disconnect());
+  updateConsent();
 })();

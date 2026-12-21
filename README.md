@@ -56,9 +56,10 @@ These are forecast losses in basis points for December 2023 through November 202
 
 The comparison script uses derived scores. This repository contains no raw index prices or personal account records. Running the models on synthetic data produces different results. See the [research notes](research/README.md) for the source, test design and limitations.
 
-## Optional voice assistant
+## Optional assistant
 
-A separate localhost launcher adds an opt-in GPT-Realtime-2.1 voice assistant
-with read-only modelling tools, dashboard navigation, transcripts and estimated
-API usage. The existing offline dashboard remains unchanged. See
-[setup, privacy and tests](voice/README.md).
+On macOS, open **Start Parallax AI.command**. You can also run
+`python3 voice/serve.py --ask-key --open --port 0`. Press Enter for a local
+preview or supply an OpenAI project key for text analysis, voice, transcription,
+live translation and illustrations. The dashboard still works offline.
+See [setup, privacy and testing](voice/README.md).
