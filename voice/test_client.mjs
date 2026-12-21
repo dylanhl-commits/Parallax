@@ -1,0 +1,34 @@
+import vm from 'node:vm';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const read=p=>fs.readFileSync(new URL(p,import.meta.url),'utf8');
+const bundle=read('../demo/Parallax-Demo.html').split('<script>')[1].split('</script>')[0];
+const context=vm.createContext({});
+const run=s=>vm.runInContext(s,context);
+run(bundle.slice(0,bundle.indexOf('const $=id')));
+run(`
+const pages=['Forecast','Allocation','Stress tests','Method'];
+const shocks={Downturn:[-.3,-.42,.08,-.09,.07,0]};
+const state={w:[...DATA.weights],model:'GBM',horizon:1,deposit:0,inflation:0};
+let masked=false,tab=0;
+function go(p){tab=p}
+`);
+run(read('adapter.js'));run(read('client.js'));
+const call=(name,args={})=>run('voiceTest.validated('+JSON.stringify(name)+','+JSON.stringify(JSON.stringify(args))+')');
+assert.equal(call('navigate',{page:'Method'}).page,'Method');
+assert.equal(run('tab'),3);
+assert.throws(()=>call('navigate',{page:'unknown'}));
+assert.throws(()=>call('forecast',{deposit:100}));
+assert.throws(()=>call('trade'));
+assert.throws(()=>call('constructor'));
+const before=run('JSON.stringify(state)');
+assert.equal(call('portfolio_risk').annualVolatility,run('measures(state.w).sigma'));
+const f=call('forecast');
+assert.equal(f.paths,5000);
+assert.equal(f.lossProbability,run('simulate(state).loss'));
+assert.equal(call('stress_test',{scenario:'Downturn'}).portfolioReturn,run('shock(state.w,shocks.Downturn).total/DATA.capital'));
+assert.equal(run('JSON.stringify(state)'),before);
+run('masked=true');assert.throws(()=>call('forecast'));
+assert.equal(run('voiceTest.cost({input_token_details:{text_tokens:1000000,audio_tokens:1000000,cached_tokens:1000000,cached_tokens_details:{audio_tokens:1000000}},output_token_details:{text_tokens:1000000,audio_tokens:1000000}})'),92.4);
+assert.equal(run('voiceTest.cost({})'),null);
+console.log('PASS real demo engine, navigation allowlist, privacy, immutability, and token cost');

@@ -55,3 +55,10 @@ Each method estimates a threshold that monthly returns would fall below about 5%
 These are forecast losses in basis points for December 2023 through November 2026. The test is retrospective. At a 5% threshold, only 1.8 breaches would be expected in 36 months. The sample gives little evidence about rare market crashes.
 
 The comparison script uses derived scores. This repository contains no raw index prices or personal account records. Running the models on synthetic data produces different results. See the [research notes](research/README.md) for the source, test design and limitations.
+
+## Optional voice assistant
+
+A separate localhost launcher adds an opt-in GPT-Realtime-2.1 voice assistant
+with read-only modelling tools, dashboard navigation, transcripts and estimated
+API usage. The existing offline dashboard remains unchanged. See
+[setup, privacy and tests](voice/README.md).
