@@ -6,6 +6,7 @@ const parallaxVoiceAdapter = (() => {
   });
   const definitions=[
     tool('navigate','Open a dashboard tab',{page:{type:'string',enum:pages}}),
+    tool('market_summary','Read the applied proxy return and quote freshness without starting updates'),
     tool('portfolio_risk','Current synthetic allocation and annualised risk and drift'),
     tool('forecast','Run the existing 5,000-path forecast using current inputs, without editing them'),
     tool('stress_test','Evaluate an existing fictional scenario without altering holdings',{scenario:{type:'string',enum:Object.keys(shocks)}})
@@ -13,6 +14,8 @@ const parallaxVoiceAdapter = (() => {
   function execute(name,args) {
     if(name==='navigate' && pages.includes(args.page)){go(pages.indexOf(args.page));return {page:args.page}}
     if(masked) throw Error('Amounts are hidden. Reveal dashboard manually to permit analytics.');
+    if(name==='market_summary') return typeof DemoMarkets==='undefined' ?
+      {basis:'Fictional demo capital. No proxy valuation applied.'} : DemoMarkets.summary();
     if(name==='portfolio_risk'){
       const r=measures(state.w);
       return {basis:'fictional synthetic data',annualDrift:r.mu,annualVolatility:r.sigma,

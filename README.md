@@ -56,6 +56,16 @@ These are forecast losses in basis points for December 2023 through November 202
 
 The comparison script uses derived scores. This repository contains no raw index prices or personal account records. Running the models on synthetic data produces different results. See the [research notes](research/README.md) for the source, test design and limitations.
 
+## Optional market updates
+
+Run `python3 voice/serve.py --markets-only --open --port 0` and select
+**Start market updates**. No OpenAI key is needed. The dashboard checks
+five public fund proxies and GBP/USD about every five minutes while visible.
+The fictional starting amount updates across the dashboard. Quotes can be
+delayed. The [market guide](demo/MARKETS.md) explains the proxy mix, expiry
+rules and how to return to the original demo. The assistant launcher also
+includes these controls.
+
 ## Optional assistant
 
 On macOS, open **Start Parallax AI.command**. You can also run

@@ -48,7 +48,8 @@ const fetch=async(url,request)=>{
     model:'test',text:'<untrusted text>',image:'aGVsbG8=',usage:{input_tokens:25,output_tokens:50,seconds:60}
   })};
 };
-const env={document,options,fetch,parallaxVoiceAdapter,window:{addEventListener(){},confirm:()=>true,parallaxVoiceToken:'session'},
+const listeners={};
+const env={document,options,fetch,parallaxVoiceAdapter,window:{addEventListener(name,fn){listeners[name]=fn},confirm:()=>true,parallaxVoiceToken:'session'},
   MutationObserver:class{constructor(fn){observers.push(fn)}observe(){}},setTimeout,clearTimeout,AbortController,
   RTCPeerConnection:Peer,navigator:{mediaDevices:fakeMedia}};
 const code=['translation.js','panel.js','client.js'].map(read).join('\n');
@@ -64,6 +65,11 @@ await buttonClick('Ask Astra');
 assert.equal(JSON.parse(calls[0].request.body).context,null);
 const pick=find(n=>n.attrs['aria-label']==='Local calculation');
 pick.value='forecast';pick.onchange();
+attachment.checked=true;
+listeners['parallax-valuation']();
+assert.equal(attachment.checked,false);
+assert.equal(question.value,'Explain risk');
+assert.equal(calls.length,1);
 attachment.checked=true;
 await buttonClick('Ask Astra');
 assert.equal(JSON.parse(calls[1].request.body).context.model,'Heston');

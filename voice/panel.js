@@ -111,6 +111,7 @@ function createPanel(adapter, config, voice) {
       div.hidden = key!==name;
       tabs[key].setAttribute('aria-pressed',String(key===name));
     }
+    if(!panel.hidden && name==='Analyse' && !snapshot)refresh();
     body.scrollTop=0;
   }
   function hide(){
@@ -125,7 +126,6 @@ function createPanel(adapter, config, voice) {
     launch.hidden=true;
     launch.setAttribute('aria-expanded','true');
     select(selected);
-    if(selected==='Analyse' && !snapshot)refresh();
     tabs[selected].focus();
   }
   panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();hide()}});
@@ -294,6 +294,13 @@ function createPanel(adapter, config, voice) {
   }
   const eye=document.getElementById('privacy');
   if(eye)new MutationObserver(clear).observe(eye,{attributes:true,attributeFilter:['aria-pressed']});
+  window.addEventListener('parallax-valuation',()=>{
+    // Reconfirm consent before sharing any figures changed by a market update.
+    attach.checked=false;
+    attach.disabled=true;
+    snapshot=null;
+    if(!panel.hidden && selected==='Analyse')refresh();
+  });
   window.addEventListener('pagehide',clear);
   enable();
   select(selected);

@@ -18,6 +18,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 import assist
+from market_feed import QuoteCache
 from translation import exchange_translation, LANGUAGES
 
 HERE = Path(__file__).resolve().parent
@@ -106,10 +107,14 @@ def payload(body, fields):
     return data
 
 
-def make_server(port, html, key, exchange_fn=exchange, *, markets=None):
+def make_server(port, html, key, exchange_fn=exchange, *, markets=None, markets_only=False):
     token = secrets.token_urlsafe(32)
     safety = secrets.token_hex(32)
-    page = render(html, token, bool(key))
+    if markets_only:
+        key = ""
+        page = html.replace("img-src data:;", "img-src data:; connect-src 'self';", 1).encode()
+    else:
+        page = render(html, token, bool(key))
     prefix = "/" + secrets.token_hex(16) + "/" if markets else "/"
     # Bound expensive in-flight work even when two tabs share this server.
     slots = threading.BoundedSemaphore(2)
@@ -160,6 +165,8 @@ def make_server(port, html, key, exchange_fn=exchange, *, markets=None):
             self.reply(404, b"Not found")
 
         def do_POST(self):
+            if markets_only:
+                return self.reply(404, b"Not found")
             supplied = self.headers.get_all("X-Parallax-Voice", [])
             if (not self.valid_origin(post=True) or len(supplied) != 1 or
                     not hmac.compare_digest(supplied[0].encode(), token.encode())):
@@ -227,19 +234,29 @@ def make_server(port, html, key, exchange_fn=exchange, *, markets=None):
 
 
 def dashboard():
-    return (HERE.parent / "demo/Parallax-Demo.html").read_text(encoding="utf-8"), None
+    # The portable file on disk stays entirely offline.
+    demo = HERE.parent / "demo"
+    html = (demo / "Parallax-Demo.html").read_text(encoding="utf-8")
+    script = (demo / "markets.js").read_text(encoding="utf-8")
+    if "</script" in script.lower() or html.count("</body>") != 1:
+        raise ValueError("Unexpected market script or dashboard markup")
+    html = html.replace("</body>", "<script>" + script + "</script></body>")
+    return html, {"demo-proxies": QuoteCache()}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765, help="Use 0 for an available port")
     parser.add_argument("--ask-key", action="store_true", help="Prompt securely if no key is configured")
+    parser.add_argument("--markets-only", action="store_true", help="Enable market controls without AI")
     parser.add_argument("--open", action="store_true", help="Open the dashboard in your default browser")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("Invalid port")
     key = os.environ.pop("OPENAI_API_KEY", "").strip()
-    if args.ask_key and not key:
+    if args.markets_only:
+        key = ""
+    elif args.ask_key and not key:
         if not sys.stdin.isatty():
             parser.error("Use a terminal for the hidden key prompt or omit --ask-key.")
         key = getpass.getpass("OpenAI API key (press Enter for local preview): ").strip()
@@ -247,11 +264,13 @@ def main():
         parser.error("Invalid key format")
     try:
         html, markets = dashboard()
-        server = make_server(args.port, html, key, markets=markets)
+        server = make_server(args.port, html, key, markets=markets, markets_only=args.markets_only)
     except OSError:
         parser.error("Check your dashboard files and try --port 0 for a free port.")
     print("Open", server.dashboard_url, flush=True)
-    print("OpenAI tools available on demand." if key else "Local preview only. No API key entered.")
+    print("Select Start market updates on the dashboard to use the public proxy feed.")
+    if not args.markets_only:
+        print("OpenAI tools available on demand." if key else "Local preview only. No API key entered.")
     print("Press Ctrl-C to stop.")
     with server:
         if args.open:
